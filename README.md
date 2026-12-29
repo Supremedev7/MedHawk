@@ -23,7 +23,7 @@
   <img src="./assets/healthbench_frontier.png" alt="HealthBench Professional Full 525-Task Reference Comparison" width="100%" />
 </p>
 
-> **Methodology Note:** **MedHawk-9B-v0.1** was evaluated locally across **all 525 tasks** of [`openai/healthbench-professional`](https://huggingface.co/datasets/openai/healthbench-professional) (`greedy`, `enable_thinking=True`, `max_new_tokens=3072`, clean `</think>` extraction, `69.9%` think-closed) using the open-weight judge [`FreedomIntelligence/HuatuoGPT-3-Grader-8B`](https://huggingface.co/FreedomIntelligence/HuatuoGPT-3-Grader-8B) (**`65.42%` clipped / `62.64%` raw**, zero paid API calls). Official Kaggle leaderboard bars (22 Dec 2026) use OpenAI's `simple-evals` `gpt-5.4-low` judge and are shown for **contextual scale reference only**. Full predictions & JSON reports live on [Hugging Face](https://huggingface.co/supreme-777/MedHawk-9B-v0.1/tree/main/evals).
+> **Methodology Note:** **MedHawk-9B-v0.1** was evaluated locally across **all 525 tasks** of [`openai/healthbench-professional`](https://huggingface.co/datasets/openai/healthbench-professional) (`greedy`, `enable_thinking=True`, `max_new_tokens=3072`, clean `</think>` extraction, `69.9%` think-closed, `avg 2,428.7 tok`) using the open-weight judge [`FreedomIntelligence/HuatuoGPT-3-Grader-8B`](https://huggingface.co/FreedomIntelligence/HuatuoGPT-3-Grader-8B) (**`65.42%` clipped / `62.64%` raw**, zero paid API calls). Official Kaggle leaderboard bars (22 Dec 2026, including the top 4 higher-scoring closed frontier models) use OpenAI's `simple-evals` `gpt-5.4-low` judge and are displayed completely for **transparent, honest scale reference**. Full predictions & JSON reports live on [Hugging Face](https://huggingface.co/supreme-777/MedHawk-9B-v0.1/tree/main/evals).
 
 ---
 
@@ -40,6 +40,28 @@
 <p align="center">
   <img src="./assets/architecture_diagram.png" alt="MedHawk-9B System & Pure-RL Training Architecture" width="100%" />
 </p>
+
+### What We Use — Model, Training & Runtime Stack
+
+| Layer | Technology / Specification |
+| :--- | :--- |
+| **Base Model & Lineage** | [`FreedomIntelligence/HuatuoGPT-3-9B`](https://huggingface.co/FreedomIntelligence/HuatuoGPT-3-9B) (parent donor: `Qwen/Qwen3.5-9B`, hybrid Gated DeltaNet + attention) |
+| **Training Paradigm** | **Pure Reinforcement Learning (Zero Direct SFT)** — preserves native RL-trained `<think>...</think>` reasoning policy |
+| **RL Framework & Algorithm** | `TRL` `GRPOTrainer` · **`loss_type="cispo"`** · **`multi_objective_aggregation="normalize_then_sum"` (`GDPO`)** |
+| **Adapter Configuration** | Native `torch.bfloat16` PEFT LoRA (`r=32`, `lora_alpha=64`, `lora_dropout=0.0`), all non-visual linear & GDN projections |
+| **RL Sampling** | `temperature=1.0`, `top_p=1.0`, `top_k=0`, `enable_thinking=True`, `G=4` rollouts/prompt, `lr=3e-5`, `max_completion_length=1024`, `beta=0.001` |
+| **5-Channel Reward Engine** | `safety` (`0.25`, hard binary veto) · `verifiable` (`0.35`) · `rubric` (`0.25`) · `tool_fhir` (`0.15`) · `brevity` (`0.00`, 2-stage gated) |
+| **Offline Clinical Sandbox** | Local SQLite & DuckDB — **PMBI Jan Aushadhi**, deterministic **DDI matrix**, **CDSCO NSQ** schema, **WHO DON**, **BODHI**, **ABDM FHIR R4 v6.5.0** validator |
+| **Privacy & Hygiene** | Plain `document-pii-redactor` (`TextPIIRedactor`, `CC-BY-4.0`) · HTML/OCR cleaning · `13-gram` + `MinHashLSH` decon · **`0` eval-vault leakage** |
+
+### Curriculum & Data Composition (Pure Clinical English)
+
+| Priority Pool | Sources | Count |
+| :--- | :--- | :---: |
+| **Priority 1 — Safety, Tools & FHIR** | Synthetic PHC Schedule H refusal (`45`), DDI tool calls (`43`), LOINC lab trends (`38`), ICMR triage (`30`), ABDM FHIR R4 bundles (`29`) | **`185`** |
+| **Priority 2 — Protocols & NFI** | `ekacare/protocol-mcq-sample` (`95`), `ekacare/nfi-drug-mcq-sample` (`97`) | **`192`** |
+| **Priority 3 — Indian Pharmacology** | `ekacare/Eka_NFI_MCQA` (`590`), `ekacare/IndianBrandedDrug-MCQA` (`1,251`) *(75% train splits)* | **`1,841`** |
+| **Native Replay Floor (30% / batch)** | `FreedomIntelligence/OnePO-Medical-20K` | **`3,998` pool** |
 
 ---
 
@@ -74,11 +96,13 @@ print(raw.split("</think>", 1)[-1].replace("<|im_end|>", "").strip())
 
 ---
 
-## Roadmap
+## Detailed Release Plan (`v0.1 → v0.2 → v1.0`)
 
-- [x] **`MedHawk-9B-v0.1` *(Preview)*** — Pure-RL BF16 LoRA adapter, 5-channel `GDPO + CISPO` hard safety veto, `100%` offline tools & `RED` recall, **`65.42%`** 525-task HealthBench Pro (local judge).
-- [ ] **`MedHawk-9B-v0.2`** — Scaled RL (`flash-linear-attention` + `causal-conv1d`), `2048+` horizon, ABDM FHIR R4 v6.5.0 mastery, hardened Schedule H refusal, zero PII leakage.
-- [ ] **`MedHawk-9B-v1.0` *(Full Release)*** — Multi-turn offline sandbox RL, `HuatuoGPT-3-27B` OPD polish, official `gpt-5.4-low` evaluation, FP8/GPTQ vLLM & GGUF edge exports.
+| Release | Status | Technical Scope & Key Deliverables |
+| :--- | :---: | :--- |
+| **`MedHawk-9B-v0.1`**<br/>*(Preview)* | **Live** | Pure-RL BF16 PEFT LoRA (`r=32`) · 5-channel `GDPO + CISPO` with hard binary safety veto · Stratified priority-wave curriculum + `30%` `OnePO-Medical-20K` replay · 100% offline SQLite/DuckDB clinical tool sandbox · Full 525-task `HealthBench Professional` (`65.42%` clipped, local judge) · `100%` offline tools & `RED` triage recall. |
+| **`MedHawk-9B-v0.2`**<br/>*(Scaled RL)* | **Planned** | `flash-linear-attention` (`fla`) + `causal-conv1d` acceleration · `2048+` completion horizon · Multi-epoch Indian pharmacology & safety training (`5,618+` prompts) · Conditional donor grafting from `Qwen/Qwen3.5-9B` for **ABDM FHIR R4 v6.5.0** mastery (`OPConsultRecord`, `PrescriptionRecord`, `DiagnosticReportRecord`, `DocumentBundle`) · Hardened Schedule H refusal & zero PII leakage. |
+| **`MedHawk-9B-v1.0`**<br/>*(Full Release)* | **Planned** | Multi-turn offline sandbox RL (3–5 turn simulated rural consultations + hard-negative self-play) · Same-family **On-Policy Distillation (`OPD`)** with `HuatuoGPT-3-27B` teacher grounded in ICMR/NFI protocols · Official `simple-evals` **`gpt-5.4-low`** HealthBench Professional evaluation · Production edge exports: **`llm-compressor` FP8/GPTQ** (`vLLM >= 0.17.0`) + **Unsloth `q4_k_m` / `q8_0` GGUF** (`llama.cpp`/Ollama) + voice-latency SLA verification. |
 
 ---
 
